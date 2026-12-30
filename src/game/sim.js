@@ -9,6 +9,8 @@ const AIM_SPEED = 16
 const RAIL_SPEED = 12
 const DEVELOP_TIME = 2.6
 const IDLE = 1e-4
+/** Every sheet opens on this aim: it lights nothing, so nothing can be won by inheritance. */
+export const START_ANGLE = 0.9
 
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -30,7 +32,7 @@ export function createSim(onEvent = () => {}) {
     lastLit: 0
   }
 
-  sim.load = (level, index, angle = 0.05) => {
+  sim.load = (level, index, angle = START_ANGLE) => {
     Object.assign(sim, { level, index, notch: level.start, phase: 'play', develop: 0, enter: 0 })
     ;[sim.x, sim.y] = level.notches[level.start]
     sim.angle = sim.targetAngle = angle
@@ -90,7 +92,9 @@ export function createSim(onEvent = () => {}) {
         if (next !== c) busy = true
         sim.charge[i] = next
       })
-      if (sim.beam.solved && sim.charge.every((c) => c >= 1)) {
+      // The saved print must replay from the notch itself, so the lamp has to have arrived.
+      const [hx, hy] = sim.level.notches[sim.notch]
+      if (sim.beam.solved && sim.x === hx && sim.y === hy && sim.charge.every((c) => c >= 1)) {
         sim.phase = 'won'
         busy = true
         onEvent('won', { notch: sim.notch, angle: sim.angle })

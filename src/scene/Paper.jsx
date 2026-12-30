@@ -61,6 +61,7 @@ export function createLightMap(width) {
     if (!baked) {
       baked = new THREE.WebGLRenderTarget(2048, 1408, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
       baked.texture.anisotropy = 4
+      baked.texture.wrapS = baked.texture.wrapT = THREE.MirroredRepeatWrapping
     }
     const mat = new THREE.ShaderMaterial({ vertexShader: S.quadVertex, fragmentShader: S.bakeFragment, uniforms: { uArea: material.uniforms.uArea } })
     pass(gl, new THREE.Mesh(quad.geometry, mat), baked)
@@ -111,6 +112,9 @@ export function Paper({ sim, light, view }) {
   const gl = useThree((s) => s.gl)
   const invalidate = useThree((s) => s.invalidate)
   const { material, baked } = useMemo(() => {
+    // Rendering to half floats is an extension; bytes clip bright spots but still work.
+    if (!gl.extensions.has('EXT_color_buffer_float') && !gl.extensions.has('EXT_color_buffer_half_float'))
+      light.target.texture.type = THREE.UnsignedByteType
     const baked = light.bake(gl)
     const material = new THREE.ShaderMaterial({
       vertexShader: S.paperVertex,
@@ -155,7 +159,7 @@ export function Paper({ sim, light, view }) {
 
   return (
     <mesh material={material}>
-      <planeGeometry args={S.LIGHT_AREA} />
+      <planeGeometry args={S.PAPER_SIZE} />
     </mesh>
   )
 }

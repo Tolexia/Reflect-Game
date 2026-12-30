@@ -11,7 +11,7 @@ const TAP = { px: 8, ms: 350 }
  * slide it. A mouse aims without any click. A finger hides what it touches, so once
  * down it steers relatively, slower when it moves slowly.
  */
-export function attachControls(element, { sim, toSheet, wake, onFirstInput }) {
+export function attachControls(element, { sim, toSheet, wake, onFirstInput, keys = globalThis.window, keysBlocked = () => false }) {
   let mode = null // 'aim' | 'slide'
   let pointer = null
   let previous = 0
@@ -90,7 +90,7 @@ export function attachControls(element, { sim, toSheet, wake, onFirstInput }) {
   }
 
   const key = (e) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return
+    if (keysBlocked() || e.altKey || e.ctrlKey || e.metaKey) return
     const step = (e.shiftKey ? 0.15 : 0.75) * DEG
     const action = {
       ArrowLeft: () => sim.nudge(step),
@@ -105,9 +105,12 @@ export function attachControls(element, { sim, toSheet, wake, onFirstInput }) {
     wake()
   }
 
-  const listeners = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, keydown: key }
+  const listeners = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, lostpointercapture: up }
   for (const [name, fn] of Object.entries(listeners)) element.addEventListener(name, fn)
+  // Arrow keys work from the start, whatever holds the focus.
+  keys?.addEventListener('keydown', key)
   return () => {
     for (const [name, fn] of Object.entries(listeners)) element.removeEventListener(name, fn)
+    keys?.removeEventListener('keydown', key)
   }
 }

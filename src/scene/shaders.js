@@ -7,6 +7,7 @@ export const MAX_CRYSTALS = 5
 
 /** World rectangle covered by the light map; wide enough for ultrawide screens. */
 export const LIGHT_AREA = [32, 22]
+export const PAPER_SIZE = [72, 50]
 
 export const noise = /* glsl */ `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -166,6 +167,9 @@ ${noise}
 void main() {
   vec2 uv = vPos / uArea + 0.5;
   vec4 light = texture2D(uLight, uv);
+  // The paper is larger than its maps: let the light die out before they end.
+  vec2 rim = abs(uv - 0.5);
+  light.rgb *= 1.0 - smoothstep(0.42, 0.5, max(rim.x, rim.y));
   vec3 bake = texture2D(uBake, uv).rgb;
   vec2 shade = texture2D(uShade, uv).rg;
   float grain = (bake.g - 0.5) * 0.35 + (hash(floor(vPos * 90.0)) - 0.5) * 0.06;
@@ -173,7 +177,8 @@ void main() {
   // Exposure front, travelling out of the last crystal.
   float r = length(vPos - uOrigin) + (bake.b - 0.5) * 1.6;
   float shown = uDevelop > 0.0 ? 1.0 - smoothstep(uFront - 0.9, uFront, r) : 0.0;
-  float front = uDevelop > 0.0 ? exp(-pow((r - uFront) * 1.6, 2.0)) : 0.0;
+  float edge = (r - uFront) * 1.6;
+  float front = uDevelop > 0.0 ? exp(-edge * edge) : 0.0;
 
   vec2 g = abs(fract(vPos + 0.5) - 0.5);
   float grid = (1.0 - smoothstep(0.008, 0.024, min(g.x, g.y))) * step(max(abs(vPos.x) - 7.01, abs(vPos.y) - 4.01), 0.0);
@@ -211,7 +216,7 @@ void main() {
 const studio = /* glsl */ `
 // A drawing table lit by one long window and a small lamp.
 vec3 studio(vec3 r) {
-  float window = smoothstep(0.35, 0.5, r.z) * smoothstep(0.62, 0.45, abs(r.x + 0.35)) * smoothstep(-0.25, 0.0, r.y);
+  float window = smoothstep(0.35, 0.5, r.z) * (1.0 - smoothstep(0.45, 0.62, abs(r.x + 0.35))) * smoothstep(-0.25, 0.0, r.y);
   float lamp = smoothstep(0.93, 0.98, dot(r, normalize(vec3(0.62, -0.35, 0.7))));
   return vec3(0.05, 0.08, 0.13) + vec3(0.75, 0.88, 1.0) * window + vec3(1.0, 0.85, 0.65) * lamp * 0.9;
 }

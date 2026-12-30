@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 
 const DEG = Math.PI / 180
 const HALF = [7.4, 4.7] // sheet to keep on screen
-export const MARGINS = { top: 72, bottom: 96 }
+const marginsFor = (height) => (height < 500 ? { top: 48, bottom: 58 } : { top: 72, bottom: 96 })
 
 const smooth = (t) => t * t * (3 - 2 * t)
 const mix = (a, b, t) => a + (b - a) * t
@@ -30,8 +30,9 @@ export function Rig({ sim, view, reducedMotion }) {
     view.day = smooth(Math.min(1, d * 1.6))
     view.front = 26 * d * d + 6 * d
 
+    const margins = marginsFor(size.height)
     const portrait = size.height > size.width
-    const usable = Math.max(0.5, (size.height - MARGINS.top - MARGINS.bottom) / size.height)
+    const usable = Math.max(0.5, (size.height - margins.top - margins.bottom) / size.height)
     const [hw, hh] = portrait ? [HALF[1], HALF[0]] : HALF
     const halfHeight = Math.max(hh / usable, hw / (size.width / size.height))
     const open = 1 - (1 - view.opening) ** 3
@@ -46,7 +47,7 @@ export function Rig({ sim, view, reducedMotion }) {
     camera.fov = 30
     camera.near = 1
     camera.far = 200
-    camera.setViewOffset(size.width, size.height, 0, (MARGINS.bottom - MARGINS.top) / 2, size.width, size.height)
+    camera.setViewOffset(size.width, size.height, 0, (margins.bottom - margins.top) / 2, size.width, size.height)
     camera.updateMatrixWorld()
     if (busy) invalidate()
   })

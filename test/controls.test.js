@@ -45,9 +45,9 @@ test('a tap aims at the point, even right next to the beam', () => {
 
 test('a slow finger turns the beam less than it moves', () => {
   const { sim, fire, at } = rig()
-  fire('pointerdown', ...at(40))
-  for (let d = 0; d < 20; d++) fire('pointermove', ...at(40 + d * 0.1), 'touch', 40)
-  near(sim.targetAngle, 40 + 1.9 * FINE_GAIN)
+  fire('pointerdown', ...at(80))
+  for (let d = 0; d < 20; d++) fire('pointermove', ...at(80 + d * 0.1), 'touch', 40)
+  near(sim.targetAngle, 80 + 1.9 * FINE_GAIN)
 })
 
 test('dragging the lamp snaps it to the nearest notch and keeps the aim', () => {

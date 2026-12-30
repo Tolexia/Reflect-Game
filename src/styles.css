@@ -41,7 +41,11 @@ main {
   outline: none;
 }
 
-.board:focus-visible {
+.board:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   box-shadow: inset 0 0 0 2px var(--ink);
 }
 
@@ -286,5 +290,25 @@ footer {
   * {
     animation: none !important;
     transition: none !important;
+  }
+
+  /* Keep the delay: the ink must wait for the bright paper. */
+  .hud {
+    transition: color 0s 1.2s !important;
+  }
+}
+
+@media (max-height: 499px) {
+  .hud {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  footer {
+    min-height: 40px;
+  }
+
+  .next {
+    min-height: 44px;
   }
 }

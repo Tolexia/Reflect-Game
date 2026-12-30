@@ -8,6 +8,7 @@ export function createAudio(muted = false) {
   let ctx = null
   let out = null
   const voices = new Map()
+  let fade = null
 
   function start() {
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext
@@ -29,7 +30,7 @@ export function createAudio(muted = false) {
       }
       out.connect(ctx.destination)
     }
-    if (ctx.state === 'suspended') ctx.resume()
+    if (ctx.state !== 'running' && !globalThis.document?.hidden) ctx.resume() // iOS also says 'interrupted'
   }
 
   function tone(freq, { gain = 0.1, attack = 0.02, hold = Infinity, release = 0.6, type = 'sine', at = 0 } = {}) {
@@ -77,7 +78,17 @@ export function createAudio(muted = false) {
       voices.get(i)?.()
       voices.delete(i)
     },
+    /** A held note must not drone on in a hidden tab. */
+    setHidden(hidden) {
+      if (hidden) ctx?.suspend()
+      else if (ctx) start()
+    },
+    /** Start the notes of crystals that were lit before sound was available. */
+    sync(level, lit) {
+      for (const i of lit) audio.lit(level, i)
+    },
     silence() {
+      clearTimeout(fade)
       for (const stop of voices.values()) stop()
       voices.clear()
     },
@@ -90,7 +101,7 @@ export function createAudio(muted = false) {
         tone(note(level, i) * 2, { gain: 0.09, attack: 0.005, hold: 0.05, release: 2.4, at: i * 0.09 })
         tone(note(level, i) * 4, { gain: 0.03, attack: 0.005, hold: 0.02, release: 1.6, at: 0.5 + i * 0.07 })
       })
-      setTimeout(audio.silence, 900)
+      fade = setTimeout(audio.silence, 900)
     }
   }
   return audio

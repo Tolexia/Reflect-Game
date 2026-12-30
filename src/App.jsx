@@ -3,7 +3,7 @@ import { Canvas } from '@react-three/fiber'
 import { NoToneMapping } from 'three'
 import { levels } from './engine/levels.js'
 import { solve } from './engine/solver.js'
-import { createSim } from './game/sim.js'
+import { createSim, START_ANGLE } from './game/sim.js'
 import { createAudio } from './game/audio.js'
 import { attachControls } from './game/controls.js'
 import { loadProgress, saveProgress } from './game/progress.js'
@@ -27,7 +27,7 @@ const hasWebgl = (() => {
 })()
 
 /** Until the first input the beam looks around by itself, showing that it turns. */
-const attractAngle = (time) => 0.91 + 0.15 * Math.sin(time * 0.8)
+const attractAngle = (time) => START_ANGLE + 0.15 * Math.sin(time * 0.8)
 
 export default function App() {
   const [progress, setProgress] = useState(loadProgress)
@@ -41,7 +41,7 @@ export default function App() {
   const events = useRef(() => {})
   const { sim, audio, view, light } = useMemo(() => {
     const sim = createSim((type, data) => events.current(type, data))
-    sim.load(levels[index], index, reducedMotion ? 0.6 : attractAngle(0))
+    sim.load(levels[index], index)
     return { sim, audio: createAudio(), light: createLightMap(coarse ? 640 : 896), view: { opening: 0, day: 0, front: 0 } }
     // The simulation outlives level changes, which go through goTo().
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,13 +70,12 @@ export default function App() {
   const goTo = useCallback(
     (i) => {
       audio.silence()
-      sim.load(levels[i], i, sim.angle)
+      sim.load(levels[i], i)
       setIndex(i)
       setWon(false)
       setHintStep(0)
       setWall(false)
       wake()
-      board.current?.focus({ preventScroll: true })
     },
     [audio, sim, wake]
   )
@@ -97,6 +96,7 @@ export default function App() {
     return attachControls(board.current, {
       sim,
       wake,
+      keysBlocked: () => !!document.querySelector('dialog[open]'),
       toSheet: (x, y) => three.current && toSheet(three.current.camera, board.current.getBoundingClientRect(), x, y),
       onFirstInput: () => {
         const first = !seen.current
@@ -108,14 +108,25 @@ export default function App() {
   }, [sim, wake])
 
   useEffect(() => {
-    const start = () => audio.start()
+    const start = () => {
+      audio.start()
+      if (sim.phase === 'play') audio.sync(sim.index, sim.beam.lit)
+    }
+    const visibility = () => audio.setHidden(document.hidden)
+    document.addEventListener('visibilitychange', visibility)
     addEventListener('pointerup', start)
     addEventListener('keydown', start)
     return () => {
+      document.removeEventListener('visibilitychange', visibility)
       removeEventListener('pointerup', start)
       removeEventListener('keydown', start)
     }
-  }, [audio])
+  }, [audio, sim])
+
+  // Back to the table once a sheet is picked or the next one is laid out.
+  useEffect(() => {
+    if (!wall && seen.current) board.current?.focus({ preventScroll: true })
+  }, [wall, index])
 
   const hint = useMemo(() => {
     if (!hintStep) return null
@@ -153,11 +164,15 @@ export default function App() {
         muted={muted}
         hinted={!!hint?.line}
         showGesture={!touched && index === 0}
-        onSheets={() => setWall(true)}
+        onSheets={() => {
+          seen.current = true // stop the demonstration behind the dialog
+          setWall(true)
+        }}
         onHint={() => setHintStep((s) => s + 1)}
         onMute={() => {
           audio.setMuted(!muted)
           setMuted(!muted)
+          if (sim.phase === 'play') audio.sync(sim.index, sim.beam.lit)
         }}
         onNext={() => (index === levels.length - 1 ? setWall(true) : goTo(index + 1))}
       />
