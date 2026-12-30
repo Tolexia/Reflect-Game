@@ -1,224 +1,167 @@
-import { useRef, useState, useEffect } from 'react'
-import * as THREE from 'three'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { useTexture } from '@react-three/drei'
-import { EffectComposer, Bloom } from '@react-three/postprocessing'
-import { Reflect } from './Reflect'
-import levels, { isLevelValidating } from './levels'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Canvas } from '@react-three/fiber'
+import { NoToneMapping } from 'three'
+import { levels } from './engine/levels.js'
+import { solve } from './engine/solver.js'
+import { createSim } from './game/sim.js'
+import { createAudio } from './game/audio.js'
+import { attachControls } from './game/controls.js'
+import { loadProgress, saveProgress } from './game/progress.js'
+import { createLightMap, Paper } from './scene/Paper.jsx'
+import { Pieces } from './scene/Pieces.jsx'
+import { Emitter } from './scene/Emitter.jsx'
+import { Beam } from './scene/Beam.jsx'
+import { Rig, toSheet } from './scene/Rig.jsx'
+import { Hud, Prints } from './ui/Hud.jsx'
+import { t } from './i18n.js'
 
+const media = (q) => globalThis.matchMedia?.(q).matches ?? false
+const reducedMotion = media('(prefers-reduced-motion: reduce)')
+const coarse = media('(pointer: coarse)')
+const hasWebgl = (() => {
+  try {
+    return !!document.createElement('canvas').getContext('webgl2')
+  } catch {
+    return false
+  }
+})()
 
-export default function App({level}) {
-  
-  const [objects, setObjects] = useState([])
-  const [showInstructions, setShowInstructions] = useState(true)
-  const labelRef = useRef(null)
-  const containerRef = useRef(null)
+/** Until the first input the beam looks around by itself, showing that it turns. */
+const attractAngle = (time) => 0.91 + 0.15 * Math.sin(time * 0.8)
 
-  const next_level = function ()
-  {
-    containerRef.current.classList.remove("visible")
-    level++
-    localStorage.setItem("level", level)
-	// console.log("next_level", level);
-    if(levels[level])
-    {
-      setTimeout(() => {
-        if(labelRef.current) labelRef.current.innerText = `Level ${level}`
-        setObjects(levels[level])
-      }, 2000);
-    }
-	else 
-    {
-        alert("CONGRATS ! You completed the game")
-        level = 1
-        localStorage.setItem("level", 1)
-        setTimeout(() => {
-            if(labelRef.current) labelRef.current.innerText = `Level ${level}`
-            setObjects(levels[level])
-          }, 2000);
+export default function App() {
+  const [progress, setProgress] = useState(loadProgress)
+  const [index, setIndex] = useState(() => Math.max(0, levels.findIndex((l) => !loadProgress()[l.id])))
+  const [won, setWon] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const [hintStep, setHintStep] = useState(0)
+  const [wall, setWall] = useState(false)
+  const [touched, setTouched] = useState(false)
+
+  const events = useRef(() => {})
+  const { sim, audio, view, light } = useMemo(() => {
+    const sim = createSim((type, data) => events.current(type, data))
+    sim.load(levels[index], index, reducedMotion ? 0.6 : attractAngle(0))
+    return { sim, audio: createAudio(), light: createLightMap(coarse ? 640 : 896), view: { opening: 0, day: 0, front: 0 } }
+    // The simulation outlives level changes, which go through goTo().
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  events.current = (type, data) => {
+    if (type === 'lit') audio.lit(sim.index, data)
+    if (type === 'unlit') audio.unlit(data)
+    if (type === 'notch') audio.notch()
+    if (type === 'won') {
+      audio.won(sim.index)
+      setWon(true)
+      setProgress((p) => {
+        const next = { ...p, [sim.level.id]: data }
+        saveProgress(next)
+        return next
+      })
     }
   }
 
+  const board = useRef()
+  const three = useRef()
+  const seen = useRef(false)
+  const wake = useCallback(() => three.current?.invalidate(), [])
 
-  useEffect(() => {
-    level = +localStorage.getItem("level") 
-    if(labelRef.current) labelRef.current.innerText = `Level ${level}`
-    setObjects(levels[level])
-    // console.log("useEffet")
-    // console.log("containerRef", containerRef)
-    if(containerRef.current)
-    {
-      containerRef.current.classList.add("visible")
-    }
-  },[objects])
-
-  useEffect(() => {
-    // Masquer les instructions après 4 secondes
-    const timer = setTimeout(() => {
-      setShowInstructions(false)
-    }, 4000)
-
-    return () => clearTimeout(timer)
-  }, [])
-
-  
-  return (
-    <div className='container' ref={containerRef}>
-      {showInstructions && (
-        <div className='instructions'>
-          Hold click and hover to enlighten each shape
-        </div>
-      )}
-      <h1 className='level-label ' ref = {labelRef}>Level {level}</h1>
-      <Canvas orthographic camera={{ zoom: 100 }}>
-        <color attach="background" args={['#223']} />
-        <Scene>
-          {/* <Foo scale={0.5} position={[2.5, -0.15, 0]}/> */}
-          {/* Any object in here will receive ray events */}
-          {objects.map((Object, i) =>  {
-            return <Object.type key={i} {...Object.props} next_level={next_level} />
-            } )}
-        </Scene>
-        <EffectComposer>
-          <Bloom mipmapBlur luminanceThreshold={2} luminanceSmoothing={0.0} intensity={1} />
-        </EffectComposer>
-      </Canvas>
-    </div>
+  const goTo = useCallback(
+    (i) => {
+      audio.silence()
+      sim.load(levels[i], i, sim.angle)
+      setIndex(i)
+      setWon(false)
+      setHintStep(0)
+      setWall(false)
+      wake()
+      board.current?.focus({ preventScroll: true })
+    },
+    [audio, sim, wake]
   )
-}
-
-
-function Scene({ children }) {
-  const streaks = useRef()
-  const glow = useRef()
-  const reflect = useRef()
-  const [streakTexture, glowTexture] = useTexture(['./lensflare/lensflare2.png', './lensflare/lensflare0_bw.jpg'])
-
-  const obj = new THREE.Object3D()
-  const f = new THREE.Vector3()
-  const t = new THREE.Vector3()
-  const n = new THREE.Vector3()
-
-  const [isMouseDown, setIsMouseDown] = useState(false)
-  const [rayPosition, setRayPosition] = useState(new THREE.Vector3())
-  const [rayRotation, setRayRotation] = useState(0)
-  const [initialClickPosition, setInitialClickPosition] = useState(new THREE.Vector2())
-//   const [initialRotation, setInitialRotation] = useState(0)
-
-  const { viewport } = useThree()
 
   useEffect(() => {
-	const handleMouseDown = (event) => {
-		setIsMouseDown(true)
-		const x = (event.clientX / window.innerWidth) * 2 - 1
-		const y = -(event.clientY / window.innerHeight) * 2 + 1
-		setInitialClickPosition(new THREE.Vector2(x, y))
-		// const currentRotation = Math.atan2(y, x)
-		// setInitialRotation(currentRotation)
-		// setRayRotation(currentRotation)
-	}
-    const handleMouseUp = () => setIsMouseDown(false)
+    let time = 0
+    view.onFrame = (dt) => {
+      if (seen.current || reducedMotion || sim.index !== 0 || sim.phase !== 'play') return false
+      time += dt
+      sim.aim(attractAngle(time))
+      return true
+    }
+    wake()
+  }, [sim, view, wake])
 
-    window.addEventListener('mousedown', handleMouseDown)
-    window.addEventListener('mouseup', handleMouseUp)
+  useEffect(() => {
+    if (!board.current) return
+    return attachControls(board.current, {
+      sim,
+      wake,
+      toSheet: (x, y) => three.current && toSheet(three.current.camera, board.current.getBoundingClientRect(), x, y),
+      onFirstInput: () => {
+        const first = !seen.current
+        seen.current = true
+        if (first) setTouched(true)
+        return first
+      }
+    })
+  }, [sim, wake])
 
+  useEffect(() => {
+    const start = () => audio.start()
+    addEventListener('pointerup', start)
+    addEventListener('keydown', start)
     return () => {
-      window.removeEventListener('mousedown', handleMouseDown)
-      window.removeEventListener('mouseup', handleMouseUp)
+      removeEventListener('pointerup', start)
+      removeEventListener('keydown', start)
     }
-  }, [])
+  }, [audio])
 
-  useFrame((state) => {
-    const { pointer, clock } = state
-    const validating = isLevelValidating()
+  const hint = useMemo(() => {
+    if (!hintStep) return null
+    const [{ notch, angle }] = solve(levels[index])
+    // First the notch, then the direction. With a single notch, straight to the direction.
+    return { notch, angle, line: hintStep > 1 || levels[index].notches.length === 1 }
+  }, [hintStep, index])
+  useEffect(wake, [hint, wake])
 
-    // Freeze the ray while level validation is in progress
-    if (!validating) {
-      // Update ray position when mouse is not clicked
-      if (!isMouseDown) {
-        setRayPosition(new THREE.Vector3(
-          (pointer.x * viewport.width) / 2,
-          (pointer.y * viewport.height) / 2,
-          0
-        ))
-      }
-
-      // Mettre à jour la rotation du rayon lorsque la souris est cliquée et déplacée
-      if (isMouseDown) {
-        // Calculer la distance entre la position initiale et la position actuelle
-        const dx = pointer.x - initialClickPosition.x
-        const dy = pointer.y - initialClickPosition.y
-        const distance = Math.sqrt(dx * dx + dy * dy)
-
-        // Calculer l'angle entre la position initiale et la position actuelle
-        const currentAngle = Math.atan2(dy, dx)
-
-        // Appliquer une fonction de lissage pour que la rotation soit plus douce
-        const smoothingFactor = Math.min(distance * 2, 1) // Ajustez le facteur 2 pour contrôler la sensibilité
-
-        // Calculer la nouvelle rotation
-        const newRotation = rayRotation + (currentAngle - rayRotation) * smoothingFactor
-
-        setRayRotation(newRotation)
-      }
-    }
-
-	// Calculer le point final en fonction de la position et de la rotation actuelles
-	const endPoint = new THREE.Vector3(
-		rayPosition.x + Math.cos(rayRotation) * 1.5,
-		rayPosition.y + Math.sin(rayRotation) * 1.5,
-		0
-	)
-
-	reflect.current.setRay([rayPosition.x, rayPosition.y, 0], [endPoint.x, endPoint.y, 0])
-	const range = reflect.current.update()
-
-    // Rest of the code for updating streaks and glow remains the same
-    for (let i = 0; i < range - 1; i++) {
-      f.fromArray(reflect.current.positions, i * 3)
-      t.fromArray(reflect.current.positions, i * 3 + 3)
-      n.subVectors(t, f).normalize()
-      obj.position.addVectors(f, t).divideScalar(2)
-      obj.scale.set(t.distanceTo(f) * 3, 6, 1)
-      obj.rotation.set(0, 0, Math.atan2(n.y, n.x))
-      obj.updateMatrix()
-      streaks.current.setMatrixAt(i, obj.matrix)
-    }
-
-    streaks.current.count = range - 1
-    streaks.current.instanceMatrix.updateRange.count = (range - 1) * 16
-    streaks.current.instanceMatrix.needsUpdate = true
-
-    obj.scale.setScalar(0)
-    obj.updateMatrix()
-    glow.current.setMatrixAt(0, obj.matrix)
-
-    for (let i = 1; i < range; i++) {
-      obj.position.fromArray(reflect.current.positions, i * 3)
-      obj.scale.setScalar(1)
-      obj.rotation.set(0, 0, clock.elapsedTime / 10)
-      obj.updateMatrix()
-      glow.current.setMatrixAt(i, obj.matrix)
-    }
-
-    glow.current.count = range
-    glow.current.instanceMatrix.updateRange.count = range * 16
-    glow.current.instanceMatrix.needsUpdate = true
-  })
-
+  if (!hasWebgl) return <p className="fallback">{t.noWebgl}</p>
+  const level = levels[index]
   return (
-    <>
-      <Reflect ref={reflect} far={10} bounce={10} start={[10, 5, 0]} end={[0, 0, 0]}>
-        {children}
-      </Reflect>
-      <instancedMesh ref={streaks} args={[null, null, 100]} instanceMatrix-usage={THREE.DynamicDrawUsage}>
-        <planeGeometry />
-        <meshBasicMaterial map={streakTexture} transparent opacity={1} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-      </instancedMesh>
-      <instancedMesh ref={glow} args={[null, null, 100]} instanceMatrix-usage={THREE.DynamicDrawUsage}>
-        <planeGeometry />
-        <meshBasicMaterial map={glowTexture} transparent opacity={1} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-      </instancedMesh>
-    </>
+    <main>
+      <div className="board" ref={board} tabIndex={0} role="application" aria-label={t.board}>
+        <Canvas
+          frameloop="demand"
+          dpr={[1, 2]}
+          gl={{ antialias: true, toneMapping: NoToneMapping, powerPreference: 'high-performance' }}
+          onCreated={(state) => {
+            three.current = state
+            state.gl.setClearColor('#04070d')
+            if (import.meta.env.VITE_DEBUG) window.__reflection = { sim, state }
+          }}
+        >
+          <Rig sim={sim} view={view} reducedMotion={reducedMotion} />
+          <Paper sim={sim} light={light} view={view} />
+          <Pieces key={level.id} sim={sim} level={level} light={light} view={view} />
+          <Emitter sim={sim} level={level} light={light} view={view} hint={won ? null : hint} />
+          <Beam sim={sim} view={view} />
+        </Canvas>
+      </div>
+      <Hud
+        index={index}
+        won={won}
+        muted={muted}
+        hinted={!!hint?.line}
+        showGesture={!touched && index === 0}
+        onSheets={() => setWall(true)}
+        onHint={() => setHintStep((s) => s + 1)}
+        onMute={() => {
+          audio.setMuted(!muted)
+          setMuted(!muted)
+        }}
+        onNext={() => (index === levels.length - 1 ? setWall(true) : goTo(index + 1))}
+      />
+      {wall && <Prints index={index} progress={progress} onPick={goTo} onClose={() => setWall(false)} />}
+    </main>
   )
 }

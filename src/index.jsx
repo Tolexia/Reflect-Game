@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client'
+import '@fontsource/barlow-condensed/latin-400.css'
+import '@fontsource/barlow-condensed/latin-600.css'
 import './styles.css'
 import App from './App'
+import { lang } from './i18n.js'
 
-if(!localStorage.getItem('level')) localStorage.setItem('level', 1)
-const level = + localStorage.getItem('level') 
-
-createRoot(document.getElementById('root')).render(<App level = {level}  />)
+document.documentElement.lang = lang
+createRoot(document.getElementById('root')).render(<App />)

@@ -10,7 +10,7 @@ export default defineConfig({
   build: {
     outDir: '../build',
     emptyOutDir: true, // Empty the folder first
-    sourcemap: true // Add sourcemap
+    chunkSizeWarningLimit: 1100
   },
 })
 
